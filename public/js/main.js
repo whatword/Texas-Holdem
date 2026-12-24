@@ -1,0 +1,444 @@
+import { TableScene } from './scene.js';
+import { raiseStep, blindStep, buyInStep, stepValue } from './chips.mjs';
+
+const $ = (id) => document.getElementById(id);
+const PHASE_ZH = { waiting: '等待玩家', preflop: '翻牌前', flop: '翻牌', turn: '轉牌', river: '河牌', showdown: '本手結束' };
+const HAND_ZH = ['高牌', '一對', '兩對', '三條', '順子', '同花', '葫蘆', '四條', '同花順', '皇家同花順'];
+
+let ws = null;
+let scene = null;
+let user = null;     // 登入暱稱
+let me = null;       // { id, token, room }
+let state = null;
+let clockSkew = 0;   // 伺服器時間 - 本機時間
+
+// ---------- 連線 ----------
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+function show(view) {
+  $('loginView').hidden = view !== 'login';
+  $('lobbyView').hidden = view !== 'lobby';
+  $('hud').hidden = view !== 'game';
+}
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => send({ type: 'login', name: user });
+  ws.onmessage = (ev) => handleMessage(JSON.parse(ev.data));
+  ws.onclose = (ev) => {
+    if (!user) return;
+    if (ev.code === 4000) { // 同一帳號在別處進入了同一個房間
+      me = null; sessionStorage.removeItem('holdem'); show('lobby');
+      $('lobbyMsg').textContent = '你已在其他視窗進入該房間';
+      return;
+    }
+    toast('連線中斷，重新連線中…');
+    setTimeout(connect, 1500);
+  };
+}
+
+function handleMessage(msg) {
+  switch (msg.type) {
+    case 'loggedIn': {
+      $('welcome').textContent = `歡迎，${msg.name}`;
+      const saved = JSON.parse(sessionStorage.getItem('holdem') || 'null');
+      if (saved) { // 重新整理或斷線後，以 token 回到原本的房間
+        send({ type: 'joinRoom', room: saved.room, token: saved.token });
+      }
+      if (!me) show('lobby');
+      break;
+    }
+    case 'rooms': renderRooms(msg.rooms); break;
+    case 'joined':
+      me = { id: msg.id, token: msg.token, room: msg.room };
+      sessionStorage.setItem('holdem', JSON.stringify(me));
+      $('roomLabel').textContent = `房間：${me.room}`;
+      if (!scene) scene = new TableScene($('scene'));
+      show('game');
+      break;
+    case 'left':
+      me = null; state = null;
+      sessionStorage.removeItem('holdem');
+      if (scene) scene.reset();
+      $('chatMsgs').replaceChildren(); closeChat();
+      show('lobby');
+      break;
+    case 'state': render(msg.state); break;
+    case 'hint': showHint(msg.hint); break;
+    case 'chatHistory': $('chatMsgs').replaceChildren(); msg.messages.forEach((m) => addChat(m, false)); break;
+    case 'chat': addChat(msg.message, true); break;
+    case 'error':
+      if (/房間不存在/.test(msg.message) && me) { // 原房間已消失
+        me = null; state = null; sessionStorage.removeItem('holdem');
+        if (scene) scene.reset();
+        show('lobby');
+      }
+      if (!$('loginView').hidden) $('loginMsg').textContent = msg.message;
+      else if (!$('lobbyView').hidden) {
+        $('lobbyMsg').textContent = msg.message;
+        // 保存的房間已不存在時，清掉避免一直重試
+        if (/不存在|已滿/.test(msg.message)) sessionStorage.removeItem('holdem');
+      } else toast(msg.message);
+      break;
+  }
+}
+
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+// ---------- 大廳 ----------
+
+function renderRooms(rooms) {
+  $('roomCount').textContent = `(${rooms.length}/4)`;
+  $('noRooms').hidden = rooms.length > 0;
+  $('roomTable').hidden = rooms.length === 0;
+  $('roomRows').replaceChildren(...rooms.map((r) => {
+    const tr = document.createElement('tr');
+    const cell = (text, cls) => {
+      const td = document.createElement('td');
+      td.textContent = text;
+      if (cls) td.className = cls;
+      tr.appendChild(td);
+      return td;
+    };
+    cell(r.name);
+    cell(`${r.players}/${r.maxSeats}`, 'num');
+    cell(`${r.smallBlind}/${r.bigBlind}`, 'num');
+    cell(r.buyIn, 'num');
+    cell(r.status === 'playing' ? '遊戲中' : '等待中');
+    const actionTd = document.createElement('td');
+    const btn = document.createElement('button');
+    btn.className = 'small primary';
+    btn.textContent = '加入';
+    btn.disabled = r.players >= r.maxSeats;
+    btn.onclick = () => { $('lobbyMsg').textContent = ''; send({ type: 'joinRoom', room: r.name }); };
+    actionTd.appendChild(btn);
+    tr.appendChild(actionTd);
+    return tr;
+  }));
+}
+
+// ---------- 畫面 ----------
+
+function render(s) {
+  state = s;
+  clockSkew = s.serverTime - Date.now();
+  scene.update(s);
+
+  $('phaseLabel').textContent = `${PHASE_ZH[s.phase]}　盲注 ${s.smallBlind}/${s.bigBlind}`;
+  $('potLabel').textContent = `底池：${s.pot}`;
+
+  const log = $('log');
+  log.replaceChildren(...s.log.slice(-8).map((l) => Object.assign(document.createElement('div'), { textContent: l })));
+
+  $('banner').textContent = bannerText(s);
+
+  const y = s.you;
+  const myTurn = !!(y && y.myTurn);
+  $('actions').hidden = !myTurn;
+  if (myTurn) updateActions(s);
+  updateReady(s);
+  requestHint(s);
+}
+
+function readyCounts(s) {
+  const all = s.seats.filter(Boolean);
+  const broke = all.filter((p) => p.chips === 0);
+  return { n: all.filter((p) => p.ready).length, total: all.length, broke };
+}
+
+function updateReady(s) {
+  const y = s.you;
+  const between = s.phase === 'waiting' || s.phase === 'showdown';
+  const showBox = y && (between || y.canReady || y.canRebuy) && !y.myTurn;
+  $('readyBox').hidden = !showBox;
+  if (!showBox) return;
+  const { n, total } = readyCounts(s);
+  const { broke } = readyCounts(s);
+  let info = total < 2 ? '等待其他玩家加入…' : `已準備 ${n}/${total}，全員準備後自動開始`;
+  if (y.canRebuy) info = '籌碼用完了，請先重新買入再準備';
+  else if (broke.length) info += `\n等待 ${broke.map((p) => p.name).join('、')} 重新買入`;
+  $('readyInfo').textContent = info;
+  $('readyBtn').hidden = !y.canReady;
+  $('readyBtn').textContent = y.ready ? '取消準備' : '準備';
+  $('readyBtn').classList.toggle('on', y.ready);
+  $('rebuyBtn').hidden = !y.canRebuy;
+  const isHost = s.hostId === y.id;
+  const bots = s.seats.filter((p) => p && p.isBot).length;
+  $('hostTools').hidden = !isHost;
+  $('addBotBtn').disabled = s.seats.every(Boolean);
+  $('removeBotBtn').disabled = bots === 0;
+}
+
+function bannerText(s) {
+  if (s.phase === 'waiting') {
+    const { n, total } = readyCounts(s);
+    if (s.you && s.you.canRebuy) return '籌碼用完了，請先重新買入';
+    return total < 2 ? '等待其他玩家加入…' : `請按「準備」 (${n}/${total})`;
+  }
+  if (s.phase === 'showdown' && s.result) {
+    const names = s.result.winners.map((id) => s.seats.find((p) => p && p.id === id)?.name).filter(Boolean);
+    const first = s.result.hands[s.result.winners[0]];
+    const how = s.result.showdown && first ? `（${HAND_ZH[first.category]}）` : '（其他人棄牌）';
+    const { n, total } = readyCounts(s);
+    const next = s.you && s.you.canRebuy ? '下一手：請先重新買入再準備' : `下一手：請按「準備」 (${n}/${total})`;
+    return `${names.join('、')} 獲勝 ${how}　${next}`;
+  }
+  if (s.you && s.you.myTurn) return '輪到你了';
+  if (s.toAct !== null && s.seats[s.toAct]) return `等待 ${s.seats[s.toAct].name} 行動`;
+  return '';
+}
+
+function updateActions(s) {
+  const y = s.you;
+  const mine = s.seats[y.seat];
+  $('checkBtn').hidden = !y.canCheck;
+  $('callBtn').hidden = y.canCheck;
+  $('callBtn').textContent = y.toCall >= mine.chips ? `跟注全下 ${mine.chips}` : `跟注 ${y.toCall}`;
+  const canRaise = y.maxRaiseTo > s.currentBet;
+  $('allinBtn').textContent = `全下 ${y.maxRaiseTo}`;
+  $('allinBtn').disabled = !canRaise && y.toCall === 0;
+  for (const id of ['raiseRange', 'raiseInput', 'raiseBtn', 'halfBtn', 'potBtn', 'raiseMinus', 'raisePlus']) $(id).disabled = !canRaise;
+  const range = $('raiseRange');
+  range.min = y.minRaiseTo; range.max = y.maxRaiseTo;
+  if (!range.dataset.hand || range.dataset.hand !== `${s.handNumber}:${s.phase}:${s.currentBet}`) {
+    range.dataset.hand = `${s.handNumber}:${s.phase}:${s.currentBet}`;
+    setRaise(y.minRaiseTo);
+  }
+  $('stepHint').textContent = `每次 ± ${raiseStep(s.buyIn)}`;
+  $('raiseInput').min = y.minRaiseTo; $('raiseInput').max = y.maxRaiseTo;
+  $('raiseBtn').textContent = s.currentBet === 0 ? '下注' : '加注到';
+}
+
+function setRaise(v) {
+  const y = state.you;
+  v = Math.max(y.minRaiseTo, Math.min(y.maxRaiseTo, Math.round(Number(v) || 0)));
+  $('raiseRange').value = v;
+  $('raiseInput').value = v;
+}
+
+function tickTimer() {
+  const bar = $('timerBar');
+  if (state && state.turnDeadline && state.you && state.you.myTurn) {
+    const total = state.turnTimeMs || 30000;
+    const left = state.turnDeadline - (Date.now() + clockSkew);
+    const pct = Math.max(0, Math.min(100, (left / total) * 100));
+    bar.style.width = pct + '%';
+    bar.style.background = pct < 25 ? '#e0524f' : '#4cd38a';
+  }
+  requestAnimationFrame(tickTimer);
+}
+
+// ---------- 聊天室 ----------
+
+let chatOpen = false;
+let unread = 0;
+
+function addChat(m, live) {
+  const box = $('chatMsgs');
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  const row = document.createElement('div');
+  row.className = 'm' + (me && m.id === me.id ? ' me' : '');
+  const who = document.createElement('b');
+  who.textContent = m.name + '：';
+  row.append(who, document.createTextNode(m.text)); // 一律當純文字，避免注入
+  box.appendChild(row);
+  while (box.children.length > 100) box.firstChild.remove();
+  if (atBottom || !chatOpen) box.scrollTop = box.scrollHeight;
+  if (live && !chatOpen && !(me && m.id === me.id)) {
+    unread++;
+    $('chatBadge').textContent = unread > 9 ? '9+' : unread;
+    $('chatBadge').hidden = false;
+  }
+}
+
+function openChat() {
+  chatOpen = true; unread = 0;
+  $('chatBadge').hidden = true;
+  $('chatBox').hidden = false;
+  $('chatBtn').classList.add('on');
+  $('chatMsgs').scrollTop = $('chatMsgs').scrollHeight;
+  $('chatInput').focus();
+}
+function closeChat() {
+  chatOpen = false;
+  $('chatBox').hidden = true;
+  $('chatBtn').classList.remove('on');
+}
+$('chatBtn').onclick = () => (chatOpen ? closeChat() : openChat());
+$('chatClose').onclick = closeChat;
+$('chatForm').onsubmit = (e) => {
+  e.preventDefault();
+  const text = $('chatInput').value.trim();
+  if (!text) return;
+  send({ type: 'chat', text });
+  $('chatInput').value = '';
+};
+
+// ---------- 操作提示 ----------
+
+const ACTION_LABEL = { fold: '棄牌', check: '過牌', call: '跟注', raise: '加注', allin: '全下' };
+let hintOn = localStorage.getItem('holdem-hint') === '1';
+let hintKey = '';
+
+/** 提示開啟時，在牌局變化時向伺服器要最新建議 */
+function requestHint(s, force = false) {
+  const me = s.you && s.seats[s.you.seat];
+  const inPlay = hintOn && me && me.inHand && !me.folded &&
+    s.phase !== 'waiting' && s.phase !== 'showdown';
+  $('hintBox').hidden = !hintOn;
+  if (!hintOn) return;
+  if (!inPlay) { showHint(null); hintKey = ''; return; }
+  const key = [s.handNumber, s.phase, s.currentBet, s.toAct, s.board.length].join(':');
+  if (key === hintKey && !force) return;
+  hintKey = key;
+  send({ type: 'hint' });
+}
+
+function showHint(h) {
+  const title = $('hintTitle');
+  title.classList.toggle('wait', !h || !h.suggestion);
+  if (!h) {
+    title.textContent = '提示已開啟';
+    $('hintReason').textContent = '牌局進行中輪到你時，這裡會告訴你該怎麼做。';
+    $('hintMeta').textContent = '';
+    return;
+  }
+  const sg = h.suggestion;
+  if (sg) {
+    const label = ACTION_LABEL[sg.action];
+    const extra = sg.action === 'call' ? ` ${sg.toCall}` : sg.action === 'raise' ? ` 到 ${sg.amount}` : sg.action === 'allin' ? ` ${sg.amount}` : '';
+    title.textContent = `建議：${label}${extra}`;
+    $('hintReason').textContent = sg.reason;
+  } else {
+    title.textContent = '還沒輪到你';
+    $('hintReason').textContent = '輪到你時會顯示建議動作。';
+  }
+  $('hintMeta').textContent = `你的牌：${h.hand}　牌力：${h.label} (${Math.round(h.strength * 100)}%)`;
+}
+
+$('hintBtn').classList.toggle('on', hintOn);
+$('hintBtn').onclick = () => {
+  hintOn = !hintOn;
+  localStorage.setItem('holdem-hint', hintOn ? '1' : '0');
+  $('hintBtn').classList.toggle('on', hintOn);
+  hintKey = '';
+  if (state) requestHint(state, true); else $('hintBox').hidden = !hintOn;
+};
+
+// ---------- 事件 ----------
+
+function login() {
+  const name = $('name').value.trim();
+  if (!name) { $('loginMsg').textContent = '請輸入暱稱'; return; }
+  $('loginMsg').textContent = '';
+  user = name;
+  sessionStorage.setItem('holdem-user', name);
+  localStorage.setItem('holdem-name', name);
+  connect();
+}
+
+function createRoom() {
+  $('lobbyMsg').textContent = '';
+  send({
+    type: 'createRoom',
+    room: $('newRoom').value.trim(),
+    smallBlind: Number($('newSB').value),
+    bigBlind: Number($('newBB').value),
+    buyIn: Number($('newBuyIn').value),
+  });
+}
+
+$('loginBtn').onclick = login;
+$('name').onkeydown = (e) => { if (e.key === 'Enter') login(); };
+$('name').value = localStorage.getItem('holdem-name') || '';
+$('createBtn').onclick = createRoom;
+$('newRoom').onkeydown = (e) => { if (e.key === 'Enter') createRoom(); };
+$('logoutBtn').onclick = () => {
+  sessionStorage.clear();
+  user = null;
+  if (ws) ws.close();
+  location.reload();
+};
+$('addBotBtn').onclick = () => send({ type: 'addBot' });
+$('removeBotBtn').onclick = () => send({ type: 'removeBot' });
+$('readyBtn').onclick = () => send({ type: 'ready', ready: !(state && state.you && state.you.ready) });
+
+$('foldBtn').onclick = () => send({ type: 'action', action: 'fold' });
+$('checkBtn').onclick = () => send({ type: 'action', action: 'check' });
+$('callBtn').onclick = () => send({ type: 'action', action: 'call' });
+$('allinBtn').onclick = () => send({ type: 'action', action: 'allin' });
+$('raiseBtn').onclick = () => {
+  const amount = Math.round(Number($('raiseInput').value));
+  send({ type: 'action', action: amount >= state.you.maxRaiseTo ? 'allin' : 'raise', amount });
+};
+/** 依買入金額的步進增減下注額，並對齊到整齊的數字 */
+function nudge(dir) {
+  if (!state || !state.you) return;
+  const y = state.you;
+  const cur = Math.round(Number($('raiseInput').value)) || y.minRaiseTo;
+  setRaise(stepValue(cur, dir, raiseStep(state.buyIn), y.minRaiseTo, y.maxRaiseTo));
+}
+
+/** 按住按鈕約 0.4 秒後連續觸發 action */
+function holdToRepeat(btn, action) {
+  let delay = null; let timer = null;
+  const stop = () => { clearTimeout(delay); clearInterval(timer); };
+  btn.onpointerdown = (e) => {
+    e.preventDefault();
+    if (btn.disabled) return;
+    action();
+    delay = setTimeout(() => { timer = setInterval(action, 90); }, 400);
+  };
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) btn.addEventListener(ev, stop);
+}
+holdToRepeat($('raiseMinus'), () => nudge(-1));
+holdToRepeat($('raisePlus'), () => nudge(1));
+
+// 大廳「建立房間」的小盲 / 大盲 / 買入：同樣的大按鈕，步進隨買入金額縮放
+const num = (id, fallback) => Math.round(Number($(id).value)) || fallback;
+const LOBBY_FIELDS = {
+  newBuyIn: { step: () => buyInStep(num('newBuyIn', 1000)), min: () => num('newBB', 20) * 2, max: () => 10000000 },
+  newBB: { step: () => blindStep(num('newBuyIn', 1000)), min: () => 2, max: () => 100000 },
+  newSB: { step: () => blindStep(num('newBuyIn', 1000)), min: () => 1, max: () => num('newBB', 20) },
+};
+function updateStepHints() {
+  for (const [id, f] of Object.entries(LOBBY_FIELDS)) $(`${id}Step`).textContent = `(每次 ± ${f.step()})`;
+}
+function lobbyNudge(id, dir) {
+  const f = LOBBY_FIELDS[id];
+  $(id).value = stepValue(num(id, f.min()), dir, f.step(), f.min(), f.max());
+  updateStepHints();
+}
+for (const btn of document.querySelectorAll('button.stepper[data-for]')) {
+  holdToRepeat(btn, () => lobbyNudge(btn.dataset.for, Number(btn.dataset.dir)));
+}
+for (const id of Object.keys(LOBBY_FIELDS)) $(id).oninput = updateStepHints;
+updateStepHints();
+$('raiseInput').onkeydown = (e) => {
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); nudge(e.key === 'ArrowUp' ? 1 : -1); }
+  if (e.key === 'Enter') $('raiseBtn').click();
+};
+$('raiseRange').oninput = (e) => setRaise(e.target.value);
+$('raiseInput').onchange = (e) => setRaise(e.target.value);
+$('halfBtn').onclick = () => setRaise(state.currentBet + Math.round(state.pot / 2));
+$('potBtn').onclick = () => setRaise(state.currentBet + state.pot);
+$('rebuyBtn').onclick = () => send({ type: 'rebuy' });
+$('leaveBtn').onclick = () => send({ type: 'leave' });
+document.addEventListener('keydown', (e) => {
+  if (!state || !state.you || !state.you.myTurn || e.target.tagName === 'INPUT') return;
+  if (e.key === 'f') $('foldBtn').click();
+  if (e.key === 'c') (state.you.canCheck ? $('checkBtn') : $('callBtn')).click();
+});
+
+// 重新整理頁面時自動登入，並以 token 回到原座位
+const savedUser = sessionStorage.getItem('holdem-user');
+if (savedUser) { user = savedUser; $('name').value = savedUser; connect(); }
+tickTimer();

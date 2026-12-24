@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>德州撲克 3D</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/vendor/three/build/three.module.js",
+      "three/addons/": "/vendor/three/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <div id="loginView" class="screen">
+    <div class="panel narrow">
+      <h1>♠ 德州撲克 ♥</h1>
+      <label>暱稱 <input id="name" maxlength="16" placeholder="例如：小明" autocomplete="off"></label>
+      <button id="loginBtn" class="primary">登入</button>
+      <p id="loginMsg" class="msg"></p>
+    </div>
+  </div>
+
+  <div id="lobbyView" class="screen" hidden>
+    <div class="lobby-box">
+      <header>
+        <h1>大廳</h1>
+        <span id="welcome"></span>
+        <button id="logoutBtn" class="small">登出</button>
+      </header>
+      <div class="lobby-grid">
+        <section class="panel">
+          <h2>房間列表 <span id="roomCount" class="hint"></span></h2>
+          <table id="roomTable">
+            <thead><tr><th>房間</th><th>人數</th><th>盲注</th><th>買入</th><th>狀態</th><th></th></tr></thead>
+            <tbody id="roomRows"></tbody>
+          </table>
+          <p id="noRooms" class="hint">目前沒有房間，建立一個吧！</p>
+        </section>
+        <section class="panel">
+          <h2>建立房間</h2>
+          <label>房間名稱 <input id="newRoom" maxlength="20" autocomplete="off"></label>
+          <div class="field">
+            <span>小盲 <span class="hint" id="newSBStep"></span></span>
+            <div class="stepfield">
+              <button type="button" class="stepper" data-for="newSB" data-dir="-1" aria-label="減少小盲">−</button>
+              <input id="newSB" type="number" min="1" value="10" inputmode="numeric">
+              <button type="button" class="stepper" data-for="newSB" data-dir="1" aria-label="增加小盲">+</button>
+            </div>
+          </div>
+          <div class="field">
+            <span>大盲 <span class="hint" id="newBBStep"></span></span>
+            <div class="stepfield">
+              <button type="button" class="stepper" data-for="newBB" data-dir="-1" aria-label="減少大盲">−</button>
+              <input id="newBB" type="number" min="2" value="20" inputmode="numeric">
+              <button type="button" class="stepper" data-for="newBB" data-dir="1" aria-label="增加大盲">+</button>
+            </div>
+          </div>
+          <div class="field">
+            <span>買入籌碼 <span class="hint" id="newBuyInStep"></span></span>
+            <div class="stepfield">
+              <button type="button" class="stepper" data-for="newBuyIn" data-dir="-1" aria-label="減少買入籌碼">−</button>
+              <input id="newBuyIn" type="number" min="4" value="1000" inputmode="numeric">
+              <button type="button" class="stepper" data-for="newBuyIn" data-dir="1" aria-label="增加買入籌碼">+</button>
+            </div>
+          </div>
+          <button id="createBtn" class="primary">建立並進入</button>
+        </section>
+      </div>
+      <p id="lobbyMsg" class="msg"></p>
+    </div>
+  </div>
+
+  <div id="hud" hidden>
+    <div id="topbar">
+      <span id="roomLabel"></span>
+      <span id="phaseLabel"></span>
+      <span id="potLabel"></span>
+      <button id="leaveBtn" class="small">回大廳</button>
+    </div>
+    <div id="banner"></div>
+    <div id="leftDock">
+      <div id="log"></div>
+      <div id="hintBox" class="panel" hidden>
+        <div id="hintTitle"></div>
+        <div id="hintReason"></div>
+        <div id="hintMeta"></div>
+        <div class="hint">機器人會這樣打，僅供參考</div>
+      </div>
+      <button id="hintBtn" title="操作提示 (開/關)" aria-label="操作提示">i</button>
+    </div>
+    <div id="actions" class="panel" hidden>
+      <div id="timer"><div id="timerBar"></div></div>
+      <div class="row">
+        <button id="foldBtn" class="danger">棄牌</button>
+        <button id="checkBtn">過牌</button>
+        <button id="callBtn">跟注</button>
+        <button id="allinBtn" class="warn">全下</button>
+      </div>
+      <input id="raiseRange" type="range" min="0" max="0" step="1">
+      <div class="row raise">
+        <button id="halfBtn" class="small">½ 池</button>
+        <button id="potBtn" class="small">1 池</button>
+        <button id="raiseMinus" class="stepper" aria-label="減少">−</button>
+        <input id="raiseInput" type="number" min="0" step="1" inputmode="numeric">
+        <button id="raisePlus" class="stepper" aria-label="增加">+</button>
+        <button id="raiseBtn" class="primary">加注</button>
+      </div>
+      <div id="stepHint" class="hint"></div>
+    </div>
+    <div id="readyBox" class="panel" hidden>
+      <div id="readyInfo"></div>
+      <div id="hostTools" class="row" hidden>
+        <button id="addBotBtn" class="small">＋ 機器人</button>
+        <button id="removeBotBtn" class="small">－ 機器人</button>
+      </div>
+      <div class="row">
+        <button id="readyBtn" class="primary">準備</button>
+        <button id="rebuyBtn" class="warn" hidden>重新買入</button>
+      </div>
+    </div>
+    <button id="chatBtn" title="聊天室" aria-label="聊天室">💬<span id="chatBadge" hidden>0</span></button>
+    <div id="chatBox" class="panel" hidden>
+      <div class="chat-head"><b>聊天室</b><button id="chatClose" class="small">✕</button></div>
+      <div id="chatMsgs"></div>
+      <form id="chatForm" autocomplete="off">
+        <input id="chatInput" maxlength="200" placeholder="輸入訊息，按 Enter 送出">
+        <button class="primary small">送出</button>
+      </form>
+    </div>
+    <div id="toast"></div>
+  </div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
