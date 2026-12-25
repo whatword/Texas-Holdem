@@ -2,25 +2,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-test('加減步進依買入金額縮放，且為 1/2/5 × 10^n 的整齊數字', async () => {
-  const { raiseStep } = await import('../public/js/chips.mjs');
-  assert.equal(raiseStep(1000), 20);
-  assert.equal(raiseStep(500), 10);
-  assert.equal(raiseStep(5000), 100);
-  assert.equal(raiseStep(10000), 200);
-  assert.equal(raiseStep(100000), 2000);
-  assert.equal(raiseStep(50), 1);
-  assert.equal(raiseStep(undefined), 1);
-  // 買入越大，步進不會變小
-  let prev = 0;
-  for (const b of [40, 100, 400, 1000, 2500, 5000, 20000, 1e6]) {
-    const s = raiseStep(b);
-    assert.ok(s >= prev, `${b} -> ${s}`);
-    assert.match(String(s), /^[125]0*$/);
-    prev = s;
-  }
-});
-
 test('stepValue 對齊整數倍並限制在上下限內', async () => {
   const { stepValue } = await import('../public/js/chips.mjs');
   assert.equal(stepValue(40, 1, 20, 40, 1000), 60);
@@ -43,4 +24,11 @@ test('建立房間的步進：盲注約買入 1%、買入約 10%，皆為整齊�
   assert.equal(niceStep(0), 1);
   assert.equal(niceStep(14), 10);
   assert.equal(niceStep(15), 20);
+});
+test('加注步進依買入金額縮放，且不小於籌碼單位', async () => {
+  const { raiseStep } = await import('../public/js/chips.mjs');
+  assert.equal(raiseStep(2000, 10), 50);
+  assert.equal(raiseStep(1000, 10), 20);
+  assert.equal(raiseStep(100, 10), 10);
+  assert.equal(raiseStep(undefined, 10), 10);
 });

@@ -90,9 +90,8 @@ test('未登入不能建立或加入房間；暱稱與房間參數需合法', as
     await assert.rejects(c.request({ type: 'login', name: ' <> ' }, 'loggedIn'), /暱稱/);
     await c.login('Alice');
     await assert.rejects(c.request({ type: 'createRoom', room: '../x' }, 'joined'), /房間名稱/);
-    await assert.rejects(c.request({ type: 'createRoom', room: 'ok', bigBlind: 1 }, 'joined'), /大盲/);
-    await assert.rejects(c.request({ type: 'createRoom', room: 'ok', bigBlind: 20, smallBlind: 30 }, 'joined'), /小盲/);
-    await assert.rejects(c.request({ type: 'createRoom', room: 'ok', buyIn: 10 }, 'joined'), /買入/);
+    await assert.rejects(c.request({ type: 'createRoom', room: 'ok', bigBlind: 10 }, 'joined'), /大盲/);
+    await assert.rejects(c.request({ type: 'createRoom', room: 'ok', bigBlind: 30 }, 'joined'), /20 的倍數/);
     await assert.rejects(c.request({ type: 'joinRoom', room: 'nope' }, 'joined'), /不存在/);
     c.send({ type: 'action', action: 'fold' });
     await c.waitFor((m) => m.type === 'error' && /請先加入/.test(m.message));
@@ -105,9 +104,9 @@ test('大廳：登入後可看到房間列表，建立房間後所有人即時�
     const watcher = await new Client(port).login('Watcher');
     assert.deepEqual(watcher.rooms, []);
     const next = watcher.waitNext((m) => m.type === 'rooms' && m.rooms.length === 1);
-    const a = await new Client(port).create('桌一', 'Alice', { smallBlind: 5, bigBlind: 10, buyIn: 500 });
+    const a = await new Client(port).create('桌一', 'Alice', { bigBlind: 20, smallBlind: 99, buyIn: 7 });
     const list = (await next).rooms;
-    assert.deepEqual(list[0], { name: '桌一', players: 1, maxSeats: 9, smallBlind: 5, bigBlind: 10, buyIn: 500, bots: 0, status: 'waiting' });
+    assert.deepEqual(list[0], { name: '桌一', players: 1, maxSeats: 9, smallBlind: 10, bigBlind: 20, buyIn: 2000, bots: 0, status: 'waiting' });
     await assert.rejects(new Client(port).create('桌一', 'Bob'), /已被使用/);
     // 其他人從大廳加入
     const joined = watcher.waitNext((m) => m.type === 'rooms' && m.rooms[0] && m.rooms[0].players === 2);
@@ -115,8 +114,8 @@ test('大廳：登入後可看到房間列表，建立房間後所有人即時�
     await b.request({ type: 'joinRoom', room: '桌一' }, 'joined');
     await joined;
     // 房間設定生效
-    await b.waitState((s) => s.bigBlind === 10 && s.smallBlind === 5);
-    assert.equal(b.state.seats.find((p) => p && p.id === b.id).chips, 500);
+    await b.waitState((s) => s.bigBlind === 20 && s.smallBlind === 10);
+    assert.equal(b.state.seats.find((p) => p && p.id === b.id).chips, 2000);
     a.close(); b.close(); watcher.close();
   });
 });

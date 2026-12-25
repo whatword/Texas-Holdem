@@ -81,10 +81,13 @@ function createServer(opts = {}) {
       if (!ROOM_NAME_RE.test(name)) throw new Error('房間名稱需為 1-20 字 (文字、數字、空白、底線、連字號)');
       if (rooms.has(name)) throw new Error('房間名稱已被使用');
       if (rooms.size >= MAX_ROOMS) throw new Error('房間數量已達上限');
-      const bigBlind = intIn(msg.bigBlind ?? 20, 2, 100000, '大盲');
-      const smallBlind = intIn(msg.smallBlind ?? Math.max(1, Math.floor(bigBlind / 2)), 1, bigBlind, '小盲');
-      const buyIn = intIn(msg.buyIn ?? bigBlind * 50, bigBlind * 2, 10000000, '買入金額');
-      const room = makeRoom(name, { smallBlind, bigBlind, buyIn });
+      // 小盲 = 大盲的一半，買入 = 100 個大盲；只由大盲決定，忽略客戶端傳來的其他值
+      // 籌碼最小單位為 10，大盲至少 20 且為 20 的倍數，小盲才不會低於 10 或出現零頭
+      const bigBlind = intIn(msg.bigBlind ?? 20, 20, 100000, '大盲');
+      if (bigBlind % 20) throw new Error('大盲需為 20 的倍數 (籌碼最小單位 10，小盲為大盲的一半)');
+      const smallBlind = bigBlind / 2;
+      const buyIn = bigBlind * 100;
+      const room = makeRoom(name, { smallBlind, bigBlind, buyIn, chipUnit: 10 });
       try { enter(ws, room, null, true); } catch (e) { rooms.delete(name); room.close(); throw e; }
       broadcastLobby();
     },

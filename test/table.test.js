@@ -294,3 +294,19 @@ test('狀態視圖包含買入金額 (供前端決定下注步進)', () => {
   t.addPlayer('a', 'A');
   assert.equal(t.view('a').buyIn, 500);
 });
+test('籌碼單位：加注必須是倍數 (全下除外)，平分底池後籌碼仍是單位的倍數', () => {
+  const t = setup([2000, 2000, 2000], [['2s', '3d'], ['As', 'Ad'], ['Ah', 'Ac']],
+    ['Kc', 'Kd', '9h', '5s', '7c'], { chipUnit: 10 });
+  t.startHand();
+  assert.throws(() => t.act('p0', 'raise', 65), /10 的倍數/);
+  t.act('p0', 'raise', 60);
+  t.act('p1', 'call');
+  t.act('p2', 'call');
+  for (let i = 0; i < 20 && t.handActive; i++) {
+    const p = t.players.find((x) => x.seat === t.toAct);
+    t.act(p.id, p.bet < t.currentBet ? 'call' : 'check');
+  }
+  assert.equal(t.handActive, false);
+  assert.equal(total(t), 6000);
+  assert.ok(t.players.every((p) => p.chips % 10 === 0));
+});

@@ -9,9 +9,9 @@ export function niceStep(target) {
   return nice * pow;
 }
 
-/** 牌桌上加注鈕的步進：約為買入的 2% (買入 1000 → 20) */
-export function raiseStep(buyIn) { return niceStep(Number(buyIn) * 0.02); }
 
+/** 牌桌上加注鈕的步進：約為買入的 2% (買入 2000 → 50)，且不小於籌碼最小單位 */
+export function raiseStep(buyIn, unit = 1) { return Math.max(unit, niceStep(Number(buyIn) * 0.02)); }
 /** 建立房間時：盲注的步進約為買入的 1% (買入 1000 → 10) */
 export function blindStep(buyIn) { return niceStep(Number(buyIn) * 0.01); }
 

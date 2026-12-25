@@ -69,7 +69,7 @@
         <span>小盲 <span class="hint" id="newSBStep"></span></span>
         <div class="stepfield">
           <button type="button" class="stepper" data-for="newSB" data-dir="-1" aria-label="減少小盲">−</button>
-          <input id="newSB" type="number" min="1" value="10" inputmode="numeric">
+          <input id="newSB" type="number" min="10" value="10" inputmode="numeric">
           <button type="button" class="stepper" data-for="newSB" data-dir="1" aria-label="增加小盲">+</button>
         </div>
       </div>
@@ -77,7 +77,7 @@
         <span>大盲 <span class="hint" id="newBBStep"></span></span>
         <div class="stepfield">
           <button type="button" class="stepper" data-for="newBB" data-dir="-1" aria-label="減少大盲">−</button>
-          <input id="newBB" type="number" min="2" value="20" inputmode="numeric">
+          <input id="newBB" type="number" min="20" value="20" inputmode="numeric">
           <button type="button" class="stepper" data-for="newBB" data-dir="1" aria-label="增加大盲">+</button>
         </div>
       </div>
@@ -85,10 +85,11 @@
         <span>買入籌碼 <span class="hint" id="newBuyInStep"></span></span>
         <div class="stepfield">
           <button type="button" class="stepper" data-for="newBuyIn" data-dir="-1" aria-label="減少買入籌碼">−</button>
-          <input id="newBuyIn" type="number" min="4" value="1000" inputmode="numeric">
+          <input id="newBuyIn" type="number" min="2000" value="2000" inputmode="numeric">
           <button type="button" class="stepper" data-for="newBuyIn" data-dir="1" aria-label="增加買入籌碼">+</button>
         </div>
       </div>
+      <p class="hint">小盲為大盲的一半，買入為 100 個大盲；修改任一項，其他兩項會跟著變動。</p>
       <p id="createMsg" class="msg"></p>
       <div class="row modal-actions">
         <button id="cancelCreateBtn" type="button">取消</button>

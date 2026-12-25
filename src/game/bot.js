@@ -76,7 +76,9 @@ function think(view, rng = Math.random) {
 
   const raise = (why) => {
     const size = Math.round(view.pot * (0.4 + 0.5 * rng()));
-    const target = Math.max(minRaiseTo, Math.min(maxRaiseTo, view.currentBet + Math.max(size, view.bigBlind * 2)));
+    const unit = view.chipUnit || 1;
+    const raw = Math.round((view.currentBet + Math.max(size, view.bigBlind * 2)) / unit) * unit;
+    const target = Math.max(minRaiseTo, Math.min(maxRaiseTo, raw));
     return target >= maxRaiseTo
       ? { action: 'allin', amount: maxRaiseTo, strength, potOdds, reason: `${why}，籌碼已不多，建議全下` }
       : { action: 'raise', amount: target, strength, potOdds, reason: `${why}，建議${verb} ${target}` };

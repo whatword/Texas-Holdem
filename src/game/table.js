@@ -16,6 +16,7 @@ class Table {
     this.smallBlind = opts.smallBlind ?? 10;
     this.bigBlind = opts.bigBlind ?? 20;
     this.buyIn = opts.buyIn ?? 1000;
+    this.chipUnit = opts.chipUnit ?? 1; // 籌碼最小單位：下注/加注必須是它的倍數 (全下除外)
     this.maxSeats = opts.maxSeats ?? 9;
     this.shuffle = opts.shuffle ?? ((deck) => shuffle(deck)); // 測試可注入固定牌序 (索引 0 為牌頂)
     this.seats = Array(this.maxSeats).fill(null);
@@ -198,6 +199,7 @@ class Table {
       case 'raise': {
         if (!Number.isSafeInteger(amount)) throw new Error('金額必須是整數');
         if (amount > maxTo) throw new Error('籌碼不足');
+        if (amount % this.chipUnit && amount < maxTo) throw new Error(`金額必須是 ${this.chipUnit} 的倍數`);
         if (amount <= this.currentBet) throw new Error('加注金額必須高於目前下注額');
         const inc = amount - this.currentBet;
         if (inc < this.minRaise && amount < maxTo) {
@@ -326,10 +328,11 @@ class Table {
         if (c > 0) { best = p.hand.score; winners = [p]; } else if (c === 0) winners.push(p);
       }
       winners = this._orderFromDealer(winners);
-      const share = Math.floor(pot.amount / winners.length);
+      const u = this.chipUnit;
+      const share = Math.floor(pot.amount / u / winners.length) * u;
       let rem = pot.amount - share * winners.length;
       for (const w of winners) {
-        const extra = rem > 0 ? 1 : 0;
+        const extra = Math.min(rem, u);
         rem -= extra;
         won.set(w.id, (won.get(w.id) || 0) + share + extra);
       }
@@ -419,7 +422,7 @@ class Table {
     return {
       phase: this.phase, handNumber: this.handNumber, dealer: this.dealer,
       board: this.board.slice(), pot, currentBet: this.currentBet, minRaise: this.minRaise,
-      toAct: this.toAct, smallBlind: this.smallBlind, bigBlind: this.bigBlind, buyIn: this.buyIn,
+      toAct: this.toAct, smallBlind: this.smallBlind, bigBlind: this.bigBlind, buyIn: this.buyIn, chipUnit: this.chipUnit,
       seats, you,
       result: this.result,
       log: this.log.slice(-30),

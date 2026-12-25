@@ -1,6 +1,6 @@
 import { TableScene } from './scene.js';
 import { AXES, emptyTotal, trackAction, trackState, metrics } from './stats.mjs';
-import { raiseStep, blindStep, buyInStep, stepValue } from './chips.mjs';
+import { raiseStep, blindStep, stepValue } from './chips.mjs';
 
 const $ = (id) => document.getElementById(id);
 const PHASE_ZH = { waiting: '等待玩家', preflop: '翻牌前', flop: '翻牌', turn: '轉牌', river: '河牌', showdown: '本手結束' };
@@ -289,19 +289,21 @@ function updateActions(s) {
   $('allinBtn').disabled = !canRaise && y.toCall === 0;
   for (const id of ['raiseRange', 'raiseInput', 'raiseBtn', 'halfBtn', 'potBtn', 'raiseMinus', 'raisePlus']) $(id).disabled = !canRaise;
   const range = $('raiseRange');
-  range.min = y.minRaiseTo; range.max = y.maxRaiseTo;
+  range.min = y.minRaiseTo; range.max = y.maxRaiseTo; range.step = s.chipUnit;
   if (!range.dataset.hand || range.dataset.hand !== `${s.handNumber}:${s.phase}:${s.currentBet}`) {
     range.dataset.hand = `${s.handNumber}:${s.phase}:${s.currentBet}`;
     setRaise(y.minRaiseTo);
   }
-  $('stepHint').textContent = `每次 ± ${raiseStep(s.buyIn)}`;
+  $('stepHint').textContent = `每次 ± ${raiseStep(s.buyIn, s.chipUnit)}`;
   $('raiseInput').min = y.minRaiseTo; $('raiseInput').max = y.maxRaiseTo;
   $('raiseBtn').textContent = s.currentBet === 0 ? '下注' : '加注到';
 }
 
 function setRaise(v) {
   const y = state.you;
-  v = Math.max(y.minRaiseTo, Math.min(y.maxRaiseTo, Math.round(Number(v) || 0)));
+  // 下注金額必須是籌碼最小單位的倍數；最小加注與全下額度不是整數倍時照原值
+  const unit = state.chipUnit || 1;
+  v = Math.max(y.minRaiseTo, Math.min(y.maxRaiseTo, Math.round(Math.round(Number(v) || 0) / unit) * unit));
   $('raiseRange').value = v;
   $('raiseInput').value = v;
 }
@@ -438,9 +440,7 @@ function createRoom() {
   send({
     type: 'createRoom',
     room: $('newRoom').value.trim(),
-    smallBlind: Number($('newSB').value),
     bigBlind: Number($('newBB').value),
-    buyIn: Number($('newBuyIn').value),
   });
 }
 
@@ -472,12 +472,12 @@ $('raiseBtn').onclick = () => {
   const amount = Math.round(Number($('raiseInput').value));
   send({ type: 'action', action: amount >= state.you.maxRaiseTo ? 'allin' : 'raise', amount });
 };
-/** 依買入金額的步進增減下注額，並對齊到整齊的數字 */
+/** 依買入金額的步進增減下注額 (至少一個籌碼單位)，並對齊整齊的數字 */
 function nudge(dir) {
   if (!state || !state.you) return;
   const y = state.you;
   const cur = Math.round(Number($('raiseInput').value)) || y.minRaiseTo;
-  setRaise(stepValue(cur, dir, raiseStep(state.buyIn), y.minRaiseTo, y.maxRaiseTo));
+  setRaise(stepValue(cur, dir, raiseStep(state.buyIn, state.chipUnit), y.minRaiseTo, y.maxRaiseTo));
 }
 
 /** 按住按鈕約 0.4 秒後連續觸發 action */
@@ -495,26 +495,39 @@ function holdToRepeat(btn, action) {
 holdToRepeat($('raiseMinus'), () => nudge(-1));
 holdToRepeat($('raisePlus'), () => nudge(1));
 
-// 大廳「建立房間」的小盲 / 大盲 / 買入：同樣的大按鈕，步進隨買入金額縮放
+// 大廳「建立房間」：小盲、大盲、買入三項可各自修改，其餘兩項依規則連動
+// (小盲 = 大盲 / 2，買入 = 100 個大盲)。大盲一律取 20 的倍數 (小盲不低於 10)。
 const num = (id, fallback) => Math.round(Number($(id).value)) || fallback;
-const LOBBY_FIELDS = {
-  newBuyIn: { step: () => buyInStep(num('newBuyIn', 1000)), min: () => num('newBB', 20) * 2, max: () => 10000000 },
-  newBB: { step: () => blindStep(num('newBuyIn', 1000)), min: () => 2, max: () => 100000 },
-  newSB: { step: () => blindStep(num('newBuyIn', 1000)), min: () => 1, max: () => num('newBB', 20) },
-};
-function updateStepHints() {
-  for (const [id, f] of Object.entries(LOBBY_FIELDS)) $(`${id}Step`).textContent = `(每次 ± ${f.step()})`;
+const evenBB = (n) => Math.max(20, Math.min(100000, Math.round(n / 20) * 20));
+// 由某一欄換算出大盲
+const BB_FROM = { newBB: (v) => v, newSB: (v) => v * 2, newBuyIn: (v) => v / 100 };
+function bbStep() {
+  const step = Math.max(20, blindStep(num('newBB', 20) * 50));
+  return step % 20 ? step * 2 : step;
 }
-function lobbyNudge(id, dir) {
-  const f = LOBBY_FIELDS[id];
-  $(id).value = stepValue(num(id, f.min()), dir, f.step(), f.min(), f.max());
-  updateStepHints();
+const STEP = { newBB: () => bbStep(), newSB: () => bbStep() / 2, newBuyIn: () => bbStep() * 100 };
+function fillFrom(source, bb, skipSource) {
+  if (!(skipSource && source === 'newSB')) $('newSB').value = bb / 2;
+  if (!(skipSource && source === 'newBB')) $('newBB').value = bb;
+  if (!(skipSource && source === 'newBuyIn')) $('newBuyIn').value = bb * 100;
+  for (const id of Object.keys(STEP)) $(`${id}Step`).textContent = `(每次 ± ${STEP[id]()})`;
+}
+for (const id of Object.keys(BB_FROM)) {
+  // 輸入中只更新其他兩欄，離開欄位時才把自己也整理成合法值
+  $(id).oninput = () => {
+    const v = Number($(id).value);
+    if (v > 0) fillFrom(id, BB_FROM[id](v), true);
+  };
+  $(id).onchange = () => fillFrom(id, evenBB(BB_FROM[id](num(id, 1))), false);
 }
 for (const btn of document.querySelectorAll('button.stepper[data-for]')) {
-  holdToRepeat(btn, () => lobbyNudge(btn.dataset.for, Number(btn.dataset.dir)));
+  holdToRepeat(btn, () => {
+    const id = btn.dataset.for;
+    const v = stepValue(num(id, 1), Number(btn.dataset.dir), STEP[id](), 1, 1e9);
+    fillFrom(id, evenBB(BB_FROM[id](v)), false);
+  });
 }
-for (const id of Object.keys(LOBBY_FIELDS)) $(id).oninput = updateStepHints;
-updateStepHints();
+fillFrom('newBB', 20, false);
 $('raiseInput').onkeydown = (e) => {
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); nudge(e.key === 'ArrowUp' ? 1 : -1); }
   if (e.key === 'Enter') $('raiseBtn').click();
