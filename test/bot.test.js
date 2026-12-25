@@ -106,3 +106,68 @@ test('提示建議的動作一定合法 (多局隨機局面)', () => {
     }
   }
 });
+const { drawOuts, boardDanger, positionOf, think } = require('../src/game/bot');
+test('聽牌：同花聽牌 9 張、兩頭順 8 張、卡順 4 張、已成順子或河牌為 0', () => {
+  assert.equal(drawOuts(['Ah', '5h'], ['9h', '2h', 'Kc']), 9);
+  assert.equal(drawOuts(['8c', '9d'], ['Th', 'Jc', '2s']), 8);
+  assert.equal(drawOuts(['8c', '9d'], ['Th', 'Qc', '2s']), 4);
+  assert.equal(drawOuts(['8c', '9d'], ['Th', 'Jc', 'Qs']), 0);
+  assert.equal(drawOuts(['Ah', '5h'], ['9h', '2h', 'Kc', '3d', '7s']), 0);
+});
+test('牌面危險：公共牌三張同花時，沒有該花色的一對會被扣分', () => {
+  const wet = ['9h', '5h', '2h'];
+  const dry = ['9s', '5h', '2d'];
+  assert.ok(postflopStrength(['Ks', 'Kd'], dry) > postflopStrength(['Ks', 'Kd'], wet));
+  assert.ok(Math.abs(boardDanger(['As', 'Kd'], wet, 0) - 0.05) < 1e-9);
+  assert.equal(boardDanger(['Ah', 'Kh'], wet, 5), 0);
+});
+test('一對的價值：超對 > 頂對 > 公共牌上有更大的牌的對子', () => {
+  const board = ['2c', '7d', '9h'];
+  assert.ok(postflopStrength(['Ks', 'Kd'], board) > postflopStrength(['9s', 'Kd'], board));
+  assert.ok(postflopStrength(['9s', 'Kd'], board) > postflopStrength(['7s', 'Kd'], board));
+  assert.ok(postflopStrength(['Ks', 'Kd'], ['Jh', 'As', '5h']) < postflopStrength(['Ks', 'Kd'], board));
+});
+function tableView(extra) {
+  const mk = (seat, o = {}) => ({ seat, inHand: true, folded: false, lastAction: null, hole: [null, null], ...o });
+  return {
+    board: [], pot: 60, currentBet: 0, bigBlind: 20, dealer: 0,
+    seats: [mk(0), mk(1), mk(2), mk(3)],
+    you: { seat: 0, toCall: 0, canCheck: true, minRaiseTo: 20, maxRaiseTo: 1000 },
+    ...extra,
+  };
+}
+test('位置：莊家位 1，莊家左手第一位 0', () => {
+  const v = tableView();
+  assert.equal(positionOf(v), 1);
+  v.you.seat = 1;
+  assert.equal(positionOf(v), 0);
+});
+test('對手人數：同樣的牌，人越多越保守', () => {
+  const rng = () => 0.5;
+  const mk = (n) => {
+    const v = tableView({ board: ['2c', '7d', 'Kh'], pot: 100, currentBet: 60, you: { seat: 0, toCall: 60, canCheck: false, minRaiseTo: 120, maxRaiseTo: 1000 } });
+    v.seats[0].hole = ['Ks', '4d'];
+    v.seats = v.seats.map((p, i) => (i === 0 || i <= n ? p : { ...p, folded: true }));
+    return v;
+  };
+  assert.ok(think(mk(1), rng).strength > think(mk(3), rng).strength);
+});
+test('對手行為：面對加注比面對單純下注更保守', () => {
+  const rng = () => 0.5;
+  const mk = (lastAction) => {
+    const v = tableView({ board: ['2c', '7d', 'Kh'], pot: 100, currentBet: 60, you: { seat: 0, toCall: 60, canCheck: false, minRaiseTo: 120, maxRaiseTo: 1000 } });
+    v.seats[0].hole = ['Ks', '4d'];
+    v.seats[1].lastAction = lastAction;
+    return v;
+  };
+  assert.equal(think(mk('call'), rng).action, 'call');
+  assert.equal(think(mk('raise'), rng).action, 'fold');
+});
+test('強聽牌：沒人下注時有機會半詐唬下注，並在原因中說明聽牌', () => {
+  const v = tableView({ board: ['9h', '2h', 'Kc'], pot: 100 });
+  v.seats[0].hole = ['Ah', '5h'];
+  v.seats[2].folded = true; v.seats[3].folded = true;
+  const r = think(v, () => 0.1);
+  assert.equal(r.action, 'raise');
+  assert.match(r.reason, /聽牌/);
+});
