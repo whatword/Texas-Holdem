@@ -207,7 +207,24 @@ $('tabRoomsBtn').onclick = () => selectTab('rooms');
 $('tabProfileBtn').onclick = () => selectTab('profile');
 // ---------- 畫面 ----------
 
+const announcedAllIn = new Set(); // `${手數}:${座位}`，避免同一次全下重複提示
+let allInTimer = null;
+function announceAllIn(s, first) {
+  for (const p of s.seats) {
+    if (!p || !p.allIn || !p.inHand || p.folded) continue;
+    const key = `${s.handNumber}:${p.seat}`;
+    if (announcedAllIn.has(key)) continue;
+    announcedAllIn.add(key);
+    if (first || s.phase === 'showdown') continue; // 剛進房間時已存在的全下不彈出
+    const el = $('allinFlash');
+    el.textContent = `🔥 ${p.name}${s.you && p.id === s.you.id ? '（你）' : ''} 全下 ALL IN！`;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(allInTimer);
+    allInTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+}
 function render(s) {
+  announceAllIn(s, state === null || state === undefined);
   state = s;
   if (rec && me && trackState(rec, s, me.room)) { saveStats(); if (!$('tabProfile').hidden) renderProfile(); }
   else if (rec) saveStats();

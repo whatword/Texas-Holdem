@@ -68,6 +68,13 @@ button.stepper:active:not(:disabled) { background: #3a5a4a; }
 #toast { position: fixed; top: 90px; left: 50%; transform: translateX(-50%); background: #7a2330; padding: 8px 14px;
   border-radius: 8px; opacity: 0; transition: opacity .3s; pointer-events: none; }
 #toast.show { opacity: 1; }
+#allinFlash { position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%) scale(.8); padding: 14px 28px;
+  font-size: 34px; font-weight: 800; color: #fff; background: linear-gradient(135deg, #d62f1f, #ff8a1f); border-radius: 16px;
+  box-shadow: 0 0 40px rgba(255, 77, 61, .8); opacity: 0; pointer-events: none; z-index: 30; white-space: nowrap; }
+#allinFlash.show { animation: allinPop 2.2s ease-out forwards; }
+@keyframes allinPop { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.6); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+  20% { transform: translate(-50%, -50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1); } }
+@media (max-width: 700px) { #allinFlash { font-size: 22px; padding: 10px 18px; } }
 @media (max-width: 700px) { #log { display: none; } }
 
 #hintBtn { width: 36px; height: 36px; padding: 0; border-radius: 50%; font: italic 700 18px Georgia, serif; background: #24352d; }

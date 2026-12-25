@@ -87,8 +87,8 @@ function drawLabel(canvas, lines, opts = {}) {
   g.globalAlpha = opts.dim ? 0.45 : 1;
   g.fillStyle = 'rgba(8,16,12,.82)';
   roundRect(g, 4, 4, canvas.width - 8, canvas.height - 8, 26); g.fill();
-  g.lineWidth = opts.glow ? 8 : 4;
-  g.strokeStyle = opts.winner ? '#ffd76a' : opts.glow ? '#4cd38a' : '#3b5a4b';
+  g.lineWidth = opts.glow || opts.allin ? 8 : 4;
+  g.strokeStyle = opts.winner ? '#ffd76a' : opts.allin ? '#ff4d3d' : opts.glow ? '#4cd38a' : '#3b5a4b';
   g.stroke();
   g.textAlign = 'center'; g.textBaseline = 'middle';
   lines.forEach((l, i) => {
@@ -330,17 +330,19 @@ export class TableScene {
       else if (p.ready && (state.phase === 'waiting' || state.phase === 'showdown')) status = '✔ 已準備';
       else if (!p.inHand && state.phase !== 'waiting') status = '等待下一手';
       else if (p.folded && p.inHand) status = '棄牌';
+      else if (p.allIn && p.inHand) status = '🔥 全下 ALL IN';
       else if (p.lastAction) status = ACTION_ZH[p.lastAction] || '';
       const handName = p.hand && p.hand.name ? p.hand.name : '';
       const mine = state.you && state.you.id === p.id;
-      const key = JSON.stringify([p.name, p.chips, status, handName, myTurn, isWinner, mine, p.folded, p.connected, p.ready]);
+      const allin = !!(p.allIn && p.inHand && !p.folded && !isWinner);
+      const key = JSON.stringify([p.name, p.chips, status, handName, myTurn, isWinner, mine, p.folded, p.connected, p.ready, allin]);
       if (key !== plate.key) {
         plate.key = key;
         drawLabel(plate.canvas, [
           { text: p.name + (mine ? ' (你)' : ''), size: 42, bold: true, y: 52 },
           { text: `$${p.chips}`, size: 46, color: '#ffd76a', bold: true, y: 108 },
-          { text: handName ? `${handName}` : status, size: 30, color: isWinner ? '#ffd76a' : '#9fd8b8', y: 158 },
-        ], { dim: p.folded && p.inHand, glow: myTurn, winner: isWinner });
+          { text: handName ? `${handName}` : status, size: 30, color: isWinner ? '#ffd76a' : allin && !handName ? '#ff7a5c' : '#9fd8b8', bold: allin && !handName, y: 158 },
+        ], { dim: p.folded && p.inHand, glow: myTurn, winner: isWinner, allin });
         plate.sprite.material.map.needsUpdate = true;
       }
       const pos = this._seatPoint(p.seat, 1.2, 0.9);
