@@ -36,12 +36,12 @@ function faceTexture(code) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 358;
   const g = c.getContext('2d');
-  g.fillStyle = '#fbfbf5';
+  g.fillStyle = '#d9d6c8';
   roundRect(g, 4, 4, 248, 350, 22); g.fill();
-  g.strokeStyle = '#999'; g.lineWidth = 3; g.stroke();
+  g.strokeStyle = '#555'; g.lineWidth = 3; g.stroke();
   const rank = code[0] === 'T' ? '10' : code[0];
   const suit = SUIT_CHAR[code[1]];
-  g.fillStyle = code[1] === 'h' || code[1] === 'd' ? '#c8202c' : '#15151a';
+  g.fillStyle = code[1] === 'h' || code[1] === 'd' ? '#b3151f' : '#0a0a0e';
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = 'bold 74px Georgia, serif';
   g.fillText(rank, 52, 58);
@@ -60,7 +60,7 @@ function backTexture() {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 358;
   const g = c.getContext('2d');
-  g.fillStyle = '#fbfbf5';
+  g.fillStyle = '#d9d6c8';
   roundRect(g, 4, 4, 248, 350, 22); g.fill();
   g.fillStyle = '#1d3f8f';
   roundRect(g, 16, 16, 224, 326, 14); g.fill();
@@ -247,9 +247,9 @@ export class TableScene {
   _setCard(key, code, faceUp, pos, rotY, scale = 1, tilt = 0) {
     let c = this.cards.get(key);
     if (!c) {
-      const mats = [0, 1, 4, 5].map(() => new THREE.MeshStandardMaterial({ color: 0xdddddd }));
-      const top = new THREE.MeshStandardMaterial({ roughness: 0.4 });
-      const bottom = new THREE.MeshStandardMaterial({ roughness: 0.4 });
+      const mats = [0, 1, 4, 5].map(() => new THREE.MeshStandardMaterial({ color: 0x999999 }));
+      const top = new THREE.MeshStandardMaterial({ roughness: 0.8, color: 0xa8a8a8 });
+      const bottom = new THREE.MeshStandardMaterial({ roughness: 0.8, color: 0xa8a8a8 });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(CARD_W, 0.02, CARD_H),
         [mats[0], mats[1], top, bottom, mats[2], mats[3]]);
       mesh.castShadow = true;

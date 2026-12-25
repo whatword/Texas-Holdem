@@ -227,9 +227,61 @@ function render(s) {
   $('actions').hidden = !myTurn;
   if (myTurn) updateActions(s);
   updateReady(s);
+  updateResult(s);
   requestHint(s);
 }
 
+const SUIT_SYM = { s: '♠', h: '♥', d: '♦', c: '♣' };
+function cardEl(code, extra = '') {
+  const el = document.createElement('span');
+  if (!code) { el.className = 'rc back'; el.textContent = '?'; return el; }
+  el.className = `rc${code[1] === 'h' || code[1] === 'd' ? ' red' : ''} ${extra}`.trim();
+  el.textContent = (code[0] === 'T' ? '10' : code[0]) + SUIT_SYM[code[1]];
+  return el;
+}
+let resultShownFor = '';
+function updateResult(s) {
+  const modal = $('resultModal');
+  if (s.phase !== 'showdown' || !s.result || !s.result.players) {
+    modal.hidden = true;
+    return;
+  }
+  const resultKey = `${me && me.room}:${s.handNumber}`;
+  if (resultShownFor === resultKey) return;
+  resultShownFor = resultKey;
+  const r = s.result;
+  $('resultBoard').replaceChildren(...s.board.map((c) => cardEl(c)));
+  const rows = r.players.map((pl) => {
+    const seat = s.seats.find((p) => p && p.id === pl.id);
+    const net = pl.won - pl.bet;
+    const row = document.createElement('div');
+    row.className = `r-row${pl.won > 0 ? ' win' : ''}`;
+    const name = document.createElement('div');
+    name.className = 'r-name';
+    name.textContent = `${pl.won > 0 ? '🏆 ' : ''}${seat ? seat.name : '玩家'}${s.you && pl.id === s.you.id ? '（你）' : ''}`;
+    const hand = document.createElement('div');
+    hand.className = 'r-hand';
+    const info = seat && seat.hand;
+    if (seat && seat.folded) hand.textContent = '已棄牌';
+    else if (info) {
+      const best = new Set(info.cards);
+      hand.append(...(seat.hole || []).map((c) => cardEl(c, best.has(c) ? '' : 'dim')),
+        Object.assign(document.createElement('span'), { textContent: HAND_ZH[info.category] }));
+    } else if (!r.showdown) hand.textContent = '其他人棄牌';
+    const netEl = document.createElement('div');
+    netEl.className = `r-net ${net > 0 ? 'plus' : net < 0 ? 'minus' : ''}`;
+    netEl.textContent = net > 0 ? `+${net}` : `${net}`;
+    const small = document.createElement('small');
+    small.textContent = `投入 ${pl.bet}`;
+    netEl.append(small);
+    row.append(name, hand, netEl);
+    return row;
+  });
+  // 棄牌且已投入籌碼的玩家排在最後
+  $('resultRows').replaceChildren(...rows);
+  modal.hidden = false;
+}
+$('resultOk').onclick = () => { $('resultModal').hidden = true; };
 function readyCounts(s) {
   const all = s.seats.filter(Boolean);
   const broke = all.filter((p) => p.chips === 0);

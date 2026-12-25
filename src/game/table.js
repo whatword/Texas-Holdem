@@ -370,6 +370,11 @@ class Table {
   }
 
   _finishHand() {
+    if (this.result) {
+      // 結算明細：每位參與本手的玩家投入與贏得的籌碼
+      this.result.players = this.players.filter((p) => p.totalBet > 0 || (this.result.hands[p.id] && this.result.hands[p.id].won > 0))
+        .map((p) => ({ id: p.id, bet: p.totalBet, won: (this.result.hands[p.id] && this.result.hands[p.id].won) || 0 }));
+    }
     this.toAct = null;
     this.actionSeq++;
     for (const p of this.players) if (p.leaving) this.seats[p.seat] = null;
