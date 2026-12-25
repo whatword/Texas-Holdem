@@ -2,7 +2,10 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1410">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <title>德州撲克 3D</title>
   <link rel="stylesheet" href="/style.css">
   <script type="importmap">
@@ -33,49 +36,66 @@
         <span id="welcome"></span>
         <button id="logoutBtn" class="small">登出</button>
       </header>
+      <div class="tabs" role="tablist">
+        <button id="tabRoomsBtn" class="tab on" role="tab" aria-selected="true">房間</button>
+        <button id="tabProfileBtn" class="tab" role="tab" aria-selected="false">個人</button>
+      </div>
       <div class="lobby-grid">
-        <section class="panel">
-          <h2>房間列表 <span id="roomCount" class="hint"></span></h2>
-          <table id="roomTable">
+        <section id="tabRooms" class="panel">
+          <h2>房間 <span id="roomCount" class="hint"></span></h2>
+          <div class="table-wrap"><table id="roomTable">
             <thead><tr><th>房間</th><th>人數</th><th>盲注</th><th>買入</th><th>狀態</th><th></th></tr></thead>
             <tbody id="roomRows"></tbody>
-          </table>
+          </table></div>
           <p id="noRooms" class="hint">目前沒有房間，建立一個吧！</p>
+          <button id="openCreateBtn" class="add-room" title="建立房間" aria-label="建立房間">+</button>
         </section>
-        <section class="panel">
-          <h2>建立房間</h2>
-          <label>房間名稱 <input id="newRoom" maxlength="20" autocomplete="off"></label>
-          <div class="field">
-            <span>小盲 <span class="hint" id="newSBStep"></span></span>
-            <div class="stepfield">
-              <button type="button" class="stepper" data-for="newSB" data-dir="-1" aria-label="減少小盲">−</button>
-              <input id="newSB" type="number" min="1" value="10" inputmode="numeric">
-              <button type="button" class="stepper" data-for="newSB" data-dir="1" aria-label="增加小盲">+</button>
-            </div>
-          </div>
-          <div class="field">
-            <span>大盲 <span class="hint" id="newBBStep"></span></span>
-            <div class="stepfield">
-              <button type="button" class="stepper" data-for="newBB" data-dir="-1" aria-label="減少大盲">−</button>
-              <input id="newBB" type="number" min="2" value="20" inputmode="numeric">
-              <button type="button" class="stepper" data-for="newBB" data-dir="1" aria-label="增加大盲">+</button>
-            </div>
-          </div>
-          <div class="field">
-            <span>買入籌碼 <span class="hint" id="newBuyInStep"></span></span>
-            <div class="stepfield">
-              <button type="button" class="stepper" data-for="newBuyIn" data-dir="-1" aria-label="減少買入籌碼">−</button>
-              <input id="newBuyIn" type="number" min="4" value="1000" inputmode="numeric">
-              <button type="button" class="stepper" data-for="newBuyIn" data-dir="1" aria-label="增加買入籌碼">+</button>
-            </div>
-          </div>
-          <button id="createBtn" class="primary">建立並進入</button>
+        <section id="tabProfile" class="panel" hidden>
+          <h2 id="profileTitle">個人</h2>
+          <div id="radar"></div>
+          <p id="profileHint" class="hint"></p>
+          <ul id="profileList"></ul>
         </section>
       </div>
       <p id="lobbyMsg" class="msg"></p>
     </div>
   </div>
 
+  <div id="createModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="createTitle" hidden>
+    <div class="panel modal-box">
+      <div class="modal-head"><h2 id="createTitle">建立房間</h2><button id="createClose" class="small" aria-label="關閉">✕</button></div>
+          <label>房間名稱 <input id="newRoom" maxlength="20" autocomplete="off"></label>
+      <div class="field">
+        <span>小盲 <span class="hint" id="newSBStep"></span></span>
+        <div class="stepfield">
+          <button type="button" class="stepper" data-for="newSB" data-dir="-1" aria-label="減少小盲">−</button>
+          <input id="newSB" type="number" min="1" value="10" inputmode="numeric">
+          <button type="button" class="stepper" data-for="newSB" data-dir="1" aria-label="增加小盲">+</button>
+        </div>
+      </div>
+      <div class="field">
+        <span>大盲 <span class="hint" id="newBBStep"></span></span>
+        <div class="stepfield">
+          <button type="button" class="stepper" data-for="newBB" data-dir="-1" aria-label="減少大盲">−</button>
+          <input id="newBB" type="number" min="2" value="20" inputmode="numeric">
+          <button type="button" class="stepper" data-for="newBB" data-dir="1" aria-label="增加大盲">+</button>
+        </div>
+      </div>
+      <div class="field">
+        <span>買入籌碼 <span class="hint" id="newBuyInStep"></span></span>
+        <div class="stepfield">
+          <button type="button" class="stepper" data-for="newBuyIn" data-dir="-1" aria-label="減少買入籌碼">−</button>
+          <input id="newBuyIn" type="number" min="4" value="1000" inputmode="numeric">
+          <button type="button" class="stepper" data-for="newBuyIn" data-dir="1" aria-label="增加買入籌碼">+</button>
+        </div>
+      </div>
+      <p id="createMsg" class="msg"></p>
+      <div class="row modal-actions">
+        <button id="cancelCreateBtn" type="button">取消</button>
+        <button id="createBtn" class="primary">建立並進入</button>
+      </div>
+    </div>
+  </div>
   <div id="hud" hidden>
     <div id="topbar">
       <span id="roomLabel"></span>

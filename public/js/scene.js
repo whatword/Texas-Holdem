@@ -145,6 +145,7 @@ export class TableScene {
 
     this._resize = () => this.resize();
     window.addEventListener('resize', this._resize);
+    window.addEventListener('orientationchange', this._resize);
     this.resize();
     this._loop = this._loop.bind(this);
     this.renderer.setAnimationLoop(this._loop);
@@ -193,10 +194,13 @@ export class TableScene {
 
   resize() {
     const w = window.innerWidth; const h = window.innerHeight;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     // 窄螢幕時拉遠，確保整張桌子可見
-    this.camera.fov = w / h < 1 ? 70 : 48;
+    // 直向手機再依寬高比加大視角，橫向矮螢幕稍微放寬
+    const a = w / h;
+    this.camera.fov = a < 1 ? Math.min(95, 70 + (1 - a) * 40) : (h < 480 ? 55 : 48);
     this.camera.updateProjectionMatrix();
   }
 
@@ -447,6 +451,7 @@ export class TableScene {
 
   dispose() {
     window.removeEventListener('resize', this._resize);
+    window.removeEventListener('orientationchange', this._resize);
     this.renderer.setAnimationLoop(null);
     this.renderer.dispose();
   }

@@ -1,4 +1,5 @@
 import { TableScene } from './scene.js';
+import { AXES, emptyTotal, trackAction, trackState, metrics } from './stats.mjs';
 import { raiseStep, blindStep, buyInStep, stepValue } from './chips.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -10,6 +11,7 @@ let scene = null;
 let user = null;     // 登入暱稱
 let me = null;       // { id, token, room }
 let state = null;
+let rec = null;      // 個人戰績 { total, cur }
 let clockSkew = 0;   // 伺服器時間 - 本機時間
 
 // ---------- 連線 ----------
@@ -48,6 +50,7 @@ function connect() {
 function handleMessage(msg) {
   switch (msg.type) {
     case 'loggedIn': {
+      loadStats(msg.name);
       $('welcome').textContent = `歡迎，${msg.name}`;
       const saved = JSON.parse(sessionStorage.getItem('holdem') || 'null');
       if (saved) { // 重新整理或斷線後，以 token 回到原本的房間
@@ -62,6 +65,7 @@ function handleMessage(msg) {
       sessionStorage.setItem('holdem', JSON.stringify(me));
       $('roomLabel').textContent = `房間：${me.room}`;
       if (!scene) scene = new TableScene($('scene'));
+      closeCreate();
       show('game');
       break;
     case 'left':
@@ -82,6 +86,7 @@ function handleMessage(msg) {
         show('lobby');
       }
       if (!$('loginView').hidden) $('loginMsg').textContent = msg.message;
+      else if (!$('createModal').hidden) $('createMsg').textContent = msg.message;
       else if (!$('lobbyView').hidden) {
         $('lobbyMsg').textContent = msg.message;
         // 保存的房間已不存在時，清掉避免一直重試
@@ -91,7 +96,10 @@ function handleMessage(msg) {
   }
 }
 
-function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function send(obj) {
+  if (obj.type === 'action' && rec) { trackAction(rec, obj.action); saveStats(); }
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+}
 
 // ---------- 大廳 ----------
 
@@ -125,10 +133,84 @@ function renderRooms(rooms) {
   }));
 }
 
+// ---------- 個人戰績 ----------
+const statsKey = () => `holdem-stats:${user}`;
+function loadStats(name) {
+  user = user || name;
+  let total = emptyTotal();
+  try { total = { ...total, ...JSON.parse(localStorage.getItem(`holdem-stats:${name}`) || '{}') }; } catch { /* 資料毀損就重來 */ }
+  let cur = null;
+  try { cur = JSON.parse(sessionStorage.getItem('holdem-cur') || 'null'); } catch { /* 同上 */ }
+  rec = { total, cur };
+}
+function saveStats() {
+  if (!rec) return;
+  localStorage.setItem(statsKey(), JSON.stringify(rec.total));
+  if (rec.cur) sessionStorage.setItem('holdem-cur', JSON.stringify(rec.cur)); else sessionStorage.removeItem('holdem-cur');
+}
+const SVGNS = 'http://www.w3.org/2000/svg';
+function svgEl(name, attrs, text) {
+  const e = document.createElementNS(SVGNS, name);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function renderRadar(ms) {
+  const size = 320; const c = size / 2; const R = 100;
+  const pt = (i, r) => {
+    const a = -Math.PI / 2 + (i * 2 * Math.PI) / ms.length;
+    return [c + r * Math.cos(a), c + r * Math.sin(a)];
+  };
+  const svg = svgEl('svg', { viewBox: `0 0 ${size} ${size}`, role: 'img', 'aria-label': '個人六角圖' });
+  for (const f of [0.25, 0.5, 0.75, 1]) {
+    svg.appendChild(svgEl('polygon', { class: 'grid', points: ms.map((_, i) => pt(i, R * f).join(',')).join(' ') }));
+  }
+  ms.forEach((m, i) => {
+    const [x, y] = pt(i, R);
+    svg.appendChild(svgEl('line', { class: 'axis', x1: c, y1: c, x2: x, y2: y }));
+    const [lx, ly] = pt(i, R + 26);
+    svg.appendChild(svgEl('text', { x: lx, y: ly - 7 }, m.label));
+    svg.appendChild(svgEl('text', { x: lx, y: ly + 8 }, `${m.value}%`));
+  });
+  svg.appendChild(svgEl('polygon', { class: 'shape', points: ms.map((m, i) => pt(i, (R * m.value) / 100).join(',')).join(' ') }));
+  ms.forEach((m, i) => {
+    const [x, y] = pt(i, (R * m.value) / 100);
+    svg.appendChild(svgEl('circle', { class: 'dot', cx: x, cy: y, r: 3 }));
+  });
+  $('radar').replaceChildren(svg);
+}
+function renderProfile() {
+  const t = rec ? rec.total : emptyTotal();
+  $('profileTitle').textContent = `個人：${user || ''}`;
+  $('profileHint').textContent = t.hands === 0 ? '還沒有牌局紀錄，打完一手牌後就會出現。' : `共 ${t.hands} 手（資料存在這個瀏覽器）`;
+  const ms = metrics(t);
+  renderRadar(ms);
+  $('profileList').replaceChildren(...AXES.map((a, i) => {
+    const li = document.createElement('li');
+    const b = document.createElement('b');
+    b.textContent = `${ms[i].value}%`;
+    li.append(document.createTextNode(a.label), b);
+    return li;
+  }));
+}
+function selectTab(name) {
+  const profile = name === 'profile';
+  $('tabRooms').hidden = profile;
+  $('tabProfile').hidden = !profile;
+  for (const [id, on] of [['tabRoomsBtn', !profile], ['tabProfileBtn', profile]]) {
+    $(id).classList.toggle('on', on);
+    $(id).setAttribute('aria-selected', String(on));
+  }
+  if (profile) renderProfile();
+}
+$('tabRoomsBtn').onclick = () => selectTab('rooms');
+$('tabProfileBtn').onclick = () => selectTab('profile');
 // ---------- 畫面 ----------
 
 function render(s) {
   state = s;
+  if (rec && me && trackState(rec, s, me.room)) { saveStats(); if (!$('tabProfile').hidden) renderProfile(); }
+  else if (rec) saveStats();
   clockSkew = s.serverTime - Date.now();
   scene.update(s);
 
@@ -345,8 +427,14 @@ function login() {
   connect();
 }
 
+function openCreate() {
+  $('lobbyMsg').textContent = ''; $('createMsg').textContent = '';
+  $('createModal').hidden = false;
+  $('newRoom').focus();
+}
+function closeCreate() { $('createModal').hidden = true; }
 function createRoom() {
-  $('lobbyMsg').textContent = '';
+  $('lobbyMsg').textContent = ''; $('createMsg').textContent = '';
   send({
     type: 'createRoom',
     room: $('newRoom').value.trim(),
@@ -359,6 +447,11 @@ function createRoom() {
 $('loginBtn').onclick = login;
 $('name').onkeydown = (e) => { if (e.key === 'Enter') login(); };
 $('name').value = localStorage.getItem('holdem-name') || '';
+$('openCreateBtn').onclick = openCreate;
+$('createClose').onclick = closeCreate;
+$('cancelCreateBtn').onclick = closeCreate;
+$('createModal').onclick = (e) => { if (e.target === $('createModal')) closeCreate(); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('createModal').hidden) closeCreate(); });
 $('createBtn').onclick = createRoom;
 $('newRoom').onkeydown = (e) => { if (e.key === 'Enter') createRoom(); };
 $('logoutBtn').onclick = () => {
